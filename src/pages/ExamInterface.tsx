@@ -1,359 +1,318 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
+import { motion, AnimatePresence } from "framer-motion";
+import MicWaveform from "../components/MicWaveform";
+import StatusBadge from "../components/StatusBadge";
 
-const QUESTIONS = [
-  "What is the capital of France?",
-  "Which planet is closest to the Sun?",
-  "What is the largest ocean on Earth?",
-  "Who wrote Romeo and Juliet?",
-  "What is the chemical symbol for Gold?",
+/* ── Types ── */
+interface Question {
+  id: number;
+  text: string;
+  topic: string;
+}
+
+/* ── Sample questions ── */
+const questions: Question[] = [
+  { id: 1, text: "Explain polymorphism with one real-world example.", topic: "OOP" },
+  { id: 2, text: "What is the time complexity of merge sort and why?", topic: "Algorithms" },
+  { id: 3, text: "Describe the difference between a stack and a queue.", topic: "Data Structures" },
+  { id: 4, text: "What is a deadlock in operating systems? How can it be prevented?", topic: "OS" },
+  { id: 5, text: "Explain normalization in databases up to 3NF.", topic: "DBMS" },
 ];
 
-const TOTAL = QUESTIONS.length;
-const EXAM_DURATION = 5 * 60;
+/* ── Timer helper ── */
+function formatTime(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
+}
 
 export default function ExamInterface() {
-  const [screen, setScreen] = useState<"question" | "loading" | "finish">("question");
-  const [current, setCurrent] = useState(1);
-  const [answer, setAnswer] = useState("");
-  const [time, setTime] = useState(EXAM_DURATION);
-  const [activeBtn, setActiveBtn] = useState<string | null>(null);
-  const [isDictating, setIsDictating] = useState(false);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const navigate = useNavigate();
 
-  // Countdown timer
+  const [currentQ, setCurrentQ] = useState(0);
+  const [timeLeft, setTimeLeft] = useState(90 * 60); // 90 minutes
+  const [isRecording, setIsRecording] = useState(false);
+  const [answers, setAnswers] = useState<Record<number, string>>({});
+  const [showSubmitModal, setShowSubmitModal] = useState(false);
+
+  const question = questions[currentQ];
+  const answered = Object.keys(answers).length;
+  const progress = Math.round((answered / questions.length) * 100);
+
+  /* ── Countdown timer ── */
   useEffect(() => {
-    if (screen !== "question" || time <= 0) return;
-    const id = setTimeout(() => setTime((t) => t - 1), 1000);
-    return () => clearTimeout(id);
-  }, [time, screen]);
+    const interval = setInterval(() => {
+      setTimeLeft((t) => {
+        if (t <= 0) {
+          clearInterval(interval);
+          return 0;
+        }
+        return t - 1;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, []);
 
-  const formatTime = (s: number) => {
-    const m = Math.floor(s / 60);
-    const sec = s % 60;
-    return `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
-  };
-
-  const speak = (text: string) => {
-    if ("speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-      window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+  /* ── Recording toggle ── */
+  const toggleRecording = useCallback(() => {
+    if (isRecording) {
+      // Simulate saving an answer when stopping recording
+      setAnswers((prev) => ({
+        ...prev,
+        [question.id]: "Voice answer recorded successfully.",
+      }));
     }
+    setIsRecording((r) => !r);
+  }, [isRecording, question.id]);
+
+  /* ── Navigation ── */
+  const goNext = () => {
+    setIsRecording(false);
+    if (currentQ < questions.length - 1) setCurrentQ((c) => c + 1);
+  };
+  const goPrev = () => {
+    setIsRecording(false);
+    if (currentQ > 0) setCurrentQ((c) => c - 1);
   };
 
-  const reset = () => {
-    setCurrent(1);
-    setAnswer("");
-    setTime(EXAM_DURATION);
-    setScreen("question");
-    setActiveBtn(null);
-    setIsDictating(false);
-  };
-
-  const handleSubmit = () => {
-    setScreen("loading");
-    setTimeout(() => setScreen("finish"), 2000);
-  };
-
-  // 1. Answer — enter dictation mode
-  const handleAnswer = () => {
-    setActiveBtn("answer");
-    setIsDictating(true);
-    speak("Dictation mode started. Speak your answer.");
-    setTimeout(() => textareaRef.current?.focus(), 100);
-  };
-
-  // 2. Read Again — re-read question aloud
-  const handleReadAgain = () => {
-    setActiveBtn("read");
-    setIsDictating(false);
-    speak(QUESTIONS[current - 1]);
-  };
-
-  // 3. Next — go to next question
-  const handleNext = () => {
-    setActiveBtn("next");
-    setIsDictating(false);
-    setCurrent((c) => c + 1);
-    setAnswer("");
-  };
-
-  // 4. Previous — go to previous question
-  const handlePrev = () => {
-    setActiveBtn("previous");
-    setIsDictating(false);
-    setCurrent((c) => c - 1);
-    setAnswer("");
-  };
-
-  // 5. Stop — stop current dictation, save answer silently
-  const handleStop = () => {
-    setActiveBtn("stop");
-    setIsDictating(false);
-    textareaRef.current?.blur();
-    speak("Answer saved.");
-  };
+  /* ── Danger zone color for timer ── */
+  const timerDanger = timeLeft < 300;
 
   return (
-    <>
-      <style>{`
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        html, body, #root { width: 100%; height: 100%; overflow: hidden; }
-        @keyframes glow {
-          0%,100% { box-shadow: 0 0 10px rgba(10,29,78,0.5), inset 0 0 10px rgba(10,29,78,0.2); }
-          50%      { box-shadow: 0 0 22px rgba(10,29,78,0.8), inset 0 0 20px rgba(10,29,78,0.3); }
-        }
-        @keyframes spin { to { transform: rotate(360deg); } }
-        @keyframes pulse {
-          0%,100% { opacity: 1; }
-          50%      { opacity: 0.5; }
-        }
-        textarea::placeholder { color: rgba(255,255,255,0.8); }
-      `}</style>
-
-      <div style={{ width: "100vw", height: "100vh", position: "relative", overflow: "hidden" }}>
-
-        {/* ── Background ── */}
-        <div style={{
-          position: "fixed", inset: 0, zIndex: -1,
-          background: "#FFFAF4",
-        }}>
-          <div style={{
-            position: "absolute", bottom: 0, left: 0, width: "50%", height: "40%", opacity: 0.15,
-            clipPath: "polygon(0 100%, 100% 40%, 100% 100%)",
-            background: "transparent",
-          }} />
-          <div style={{
-            position: "absolute", bottom: 0, right: 0, width: "60%", height: "35%", opacity: 0.15,
-            clipPath: "polygon(0 50%, 100% 100%, 0 100%)",
-            background: "transparent",
-          }} />
+    <div className="flex min-h-screen flex-col bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 text-white">
+      {/* ── Top bar ── */}
+      <motion.header
+        initial={{ y: -64 }}
+        animate={{ y: 0 }}
+        transition={{ duration: 0.3 }}
+        className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-700/50 bg-slate-900/80 px-6 backdrop-blur-md"
+      >
+        <div className="flex items-center gap-4">
+          <h1 className="text-lg font-semibold">Voice Exam</h1>
+          <StatusBadge status={isRecording ? "recording" : "idle"} />
         </div>
 
-        {/* ── Timer ── */}
-        <div style={{ position: "fixed", top: "2rem", right: "2rem", zIndex: 40 }}>
-          <div style={{
-            borderRadius: "9999px", padding: "0.75rem 1.75rem",
-            fontSize: "1.35rem", fontWeight: 700, color: "#ffffff",
-            background: "rgba(10,29,78,0.85)",
-            border: "1px solid rgba(255,255,255,0.3)",
-            animation: "glow 2s ease-in-out infinite",
-            letterSpacing: "0.05em",
-          }}>
-            {formatTime(time)}
+        <div className="flex items-center gap-5">
+          {/* Timer */}
+          <div
+            className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-mono font-semibold ${
+              timerDanger
+                ? "bg-red-500/15 text-red-400 animate-pulse"
+                : "bg-slate-800 text-slate-300"
+            }`}
+          >
+            ⏱ {formatTime(timeLeft)}
           </div>
+
+          <motion.button
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.95 }}
+            onClick={() => setShowSubmitModal(true)}
+            className="rounded-lg bg-gradient-to-r from-indigo-600 to-pink-600 px-4 py-2 text-xs font-semibold shadow-lg hover:from-indigo-500 hover:to-pink-500 transition-all"
+          >
+            Submit Exam
+          </motion.button>
         </div>
+      </motion.header>
 
-        {/* ── QUESTION SCREEN ── */}
-        {screen === "question" && (
-          <div style={{
-            width: "100%", height: "100%",
-            display: "flex", flexDirection: "column",
-            alignItems: "center", justifyContent: "center",
-            padding: "2rem 6rem", gap: "2rem",
-          }}>
+      {/* ── Main content ── */}
+      <div className="flex flex-1">
+        {/* ── Question nav sidebar ── */}
+        <motion.aside
+          initial={{ x: -200 }}
+          animate={{ x: 0 }}
+          transition={{ duration: 0.3 }}
+          className="hidden w-56 flex-col border-r border-slate-700/50 bg-slate-900/50 p-4 md:flex"
+        >
+          <p className="mb-3 text-xs font-semibold uppercase text-slate-500">
+            Questions ({answered}/{questions.length})
+          </p>
 
-            {/* Question number */}
-            <p style={{ color: "#0A1D4E", fontSize: "1.3rem", fontWeight: 600, letterSpacing: "0.05em" }}>
-              Question {current} of {TOTAL}
-            </p>
+          {/* Progress bar */}
+          <div className="mb-4 h-1.5 w-full rounded-full bg-slate-700/50 overflow-hidden">
+            <motion.div
+              animate={{ width: `${progress}%` }}
+              className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-pink-500"
+              transition={{ duration: 0.4 }}
+            />
+          </div>
 
-            {/* Question card */}
-            <div style={{
-              width: "100%", maxWidth: "1050px",
-              borderRadius: "1.25rem", padding: "2.8rem 3.5rem",
-              background: "rgba(10,29,78,0.92)",
-              backdropFilter: "blur(10px)",
-              border: "1px solid rgba(10,29,78,0.6)",
-            }}>
-              <p style={{ color: "#ffffff", fontSize: "1.85rem", fontWeight: 500, lineHeight: 1.6 }}>
-                {QUESTIONS[current - 1]}
-              </p>
+          <div className="grid grid-cols-3 gap-2">
+            {questions.map((q, idx) => (
+              <motion.button
+                key={q.id}
+                whileHover={{ scale: 1.1 }}
+                whileTap={{ scale: 0.95 }}
+                onClick={() => {
+                  setIsRecording(false);
+                  setCurrentQ(idx);
+                }}
+                className={`flex h-9 w-full items-center justify-center rounded-lg text-xs font-semibold transition-all ${
+                  idx === currentQ
+                    ? "bg-indigo-600 text-white shadow-lg shadow-indigo-500/25"
+                    : answers[q.id]
+                    ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
+                    : "bg-slate-800 text-slate-400 border border-slate-700/50 hover:border-indigo-500/40"
+                }`}
+              >
+                {idx + 1}
+              </motion.button>
+            ))}
+          </div>
+
+          <div className="mt-auto space-y-2 pt-6">
+            <div className="flex items-center gap-2 text-xs text-slate-500">
+              <div className="h-2.5 w-2.5 rounded-sm bg-emerald-500/30 border border-emerald-500/50" />
+              Answered
             </div>
+            <div className="flex items-center gap-2 text-xs text-slate-500">
+              <div className="h-2.5 w-2.5 rounded-sm bg-indigo-600" />
+              Current
+            </div>
+            <div className="flex items-center gap-2 text-xs text-slate-500">
+              <div className="h-2.5 w-2.5 rounded-sm bg-slate-800 border border-slate-700" />
+              Unanswered
+            </div>
+          </div>
+        </motion.aside>
 
-            {/* Dictation mode indicator */}
-            {isDictating && (
-              <div style={{
-                display: "flex", alignItems: "center", gap: "0.6rem",
-                padding: "0.5rem 1.2rem", borderRadius: "9999px",
-                background: "rgba(10,29,78,0.4)",
-                border: "1px solid rgba(255,255,255,0.3)",
-              }}>
-                <div style={{
-                  width: "10px", height: "10px", borderRadius: "50%",
-                  background: "#FFFAF4",
-                  animation: "pulse 1s ease-in-out infinite",
-                }} />
-                <span style={{ color: "#ffffff", fontSize: "1.1rem", fontWeight: 600 }}>
-                  Dictation Mode Active — Speak your answer
+        {/* ── Center question area ── */}
+        <main className="flex flex-1 flex-col items-center justify-center px-6 py-10">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={question.id}
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -16 }}
+              transition={{ duration: 0.25 }}
+              className="w-full max-w-2xl space-y-8"
+            >
+              {/* Question number & topic */}
+              <div className="flex items-center justify-between">
+                <span className="rounded-full bg-indigo-500/15 px-3 py-1 text-xs font-medium text-indigo-400">
+                  Question {currentQ + 1} of {questions.length}
+                </span>
+                <span className="rounded-full bg-slate-800 px-3 py-1 text-xs font-medium text-slate-400">
+                  {question.topic}
                 </span>
               </div>
-            )}
 
-            {/* Answer textarea */}
-            <textarea
-              ref={textareaRef}
-              value={answer}
-              onChange={(e) => setAnswer(e.target.value)}
-              rows={5}
-              placeholder="Answer the question"
-              readOnly={!isDictating}
-              style={{
-                width: "100%", maxWidth: "1050px",
-                padding: "1.5rem 2rem",
-                color: "#FFFFFF", fontSize: "1.25rem",
-                background: isDictating ? "rgba(10,29,78,0.6)" : "rgba(10,29,78,0.3)",
-                backdropFilter: "blur(8px)",
-                border: isDictating
-                  ? "1px solid rgba(10,29,78,0.6)"
-                  : "1px solid rgba(236,72,153,0.2)",
-                borderRadius: "0.875rem",
-                resize: "none", outline: "none",
-                transition: "all 0.3s ease",
-                fontFamily: "inherit",
-                boxShadow: isDictating ? "0 0 20px rgba(10,29,78,0.4)" : "none",
-                cursor: isDictating ? "text" : "default",
-              }}
-            />
+              {/* Question text */}
+              <div className="rounded-xl border border-slate-700/50 bg-gradient-to-br from-slate-800 to-slate-900 p-6">
+                <p className="text-lg leading-relaxed text-slate-100">{question.text}</p>
+              </div>
 
-            {/* IVR Buttons — from your PDF */}
-            <div style={{
-              display: "flex", gap: "1rem", flexWrap: "wrap",
-              justifyContent: "center", width: "100%", maxWidth: "1050px",
-            }}>
-              <IvrBtn active={activeBtn === "answer"} onClick={handleAnswer}>
-                1. Answer
-              </IvrBtn>
-              <IvrBtn active={activeBtn === "read"} onClick={handleReadAgain}>
-                2. Read Again
-              </IvrBtn>
-              <IvrBtn active={activeBtn === "next"} disabled={current === TOTAL} onClick={handleNext}>
-                3. Next
-              </IvrBtn>
-              <IvrBtn active={activeBtn === "previous"} disabled={current === 1} onClick={handlePrev}>
-                4. Previous
-              </IvrBtn>
-              <IvrBtn
-                active={activeBtn === "stop"}
-                disabled={!isDictating}
-                onClick={handleStop}
-              >
-                5. Stop Answering
-              </IvrBtn>
-            </div>
+              {/* Waveform & mic control */}
+              <div className="flex flex-col items-center gap-6 rounded-xl border border-slate-700/50 bg-slate-900/60 p-6">
+                <MicWaveform active={isRecording} />
 
-            {/* Submit — last question only */}
-            {current === TOTAL && (
-              <button
-                onClick={handleSubmit}
-                style={{
-                  position: "fixed", bottom: "2.5rem", right: "2.5rem", zIndex: 50,
-                  padding: "1.2rem 3rem", borderRadius: "9999px",
-                  border: "none", cursor: "pointer",
-                  color: "#ffffff", fontSize: "1.2rem", fontWeight: 700,
-                  background: "linear-gradient(135deg, #061535 0%, #0A1D4E 50%, #1A3A7A 100%)",
-                  boxShadow: "0 0 24px rgba(10,29,78,0.7)",
-                  transition: "transform 0.2s ease, box-shadow 0.2s ease",
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.transform = "scale(1.06)";
-                  e.currentTarget.style.boxShadow = "0 0 36px rgba(236,72,153,0.7)";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.transform = "scale(1)";
-                  e.currentTarget.style.boxShadow = "0 0 24px rgba(10,29,78,0.7)";
-                }}
-              >
-                Submit Exam
-              </button>
-            )}
-          </div>
-        )}
+                <motion.button
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.95 }}
+                  onClick={toggleRecording}
+                  className={`flex h-16 w-16 items-center justify-center rounded-full text-2xl shadow-xl transition-all ${
+                    isRecording
+                      ? "bg-red-500 shadow-red-500/40 animate-pulse"
+                      : "bg-gradient-to-br from-indigo-600 to-pink-600 shadow-indigo-500/30"
+                  }`}
+                >
+                  {isRecording ? "⏹" : "🎤"}
+                </motion.button>
 
-        {/* ── LOADING SCREEN ── */}
-        {screen === "loading" && (
-          <div style={{
-            width: "100%", height: "100%",
-            display: "flex", flexDirection: "column",
-            alignItems: "center", justifyContent: "center", gap: "2rem",
-          }}>
-            <div style={{
-              width: "100px", height: "100px", borderRadius: "50%",
-              border: "4px solid rgba(10,29,78,0.2)",
-              borderTop: "4px solid #0A1D4E",
-              animation: "spin 1s linear infinite",
-            }} />
-            <p style={{ color: "#ffffff", fontSize: "1.7rem", fontWeight: 500 }}>
-              Submitting your exam...
-            </p>
-          </div>
-        )}
+                <p className="text-xs text-slate-400">
+                  {isRecording
+                    ? "Recording… Tap to stop and save your answer."
+                    : answers[question.id]
+                    ? "✓ Answer recorded. Tap to re-record."
+                    : "Tap the microphone to start recording your answer."}
+                </p>
+              </div>
 
-        {/* ── FINISH SCREEN ── */}
-        {screen === "finish" && (
-          <div style={{
-            width: "100%", height: "100%",
-            display: "flex", flexDirection: "column",
-            alignItems: "center", justifyContent: "center", gap: "2.5rem",
-          }}>
-            <p style={{
-              fontSize: "3.5rem", fontWeight: 800,
-              color: "#0A1D4E",
-            }}>
-              ✓ Exam Submitted Successfully
-            </p>
-            <button
-              onClick={reset}
-              style={{
-                padding: "1.2rem 5rem", borderRadius: "9999px",
-                border: "none", cursor: "pointer",
-                color: "#FFFFFF", fontSize: "1.25rem", fontWeight: 700,
-                background: "linear-gradient(135deg, #061535 0%, #0A1D4E 50%, #1A3A7A 100%)",
-                boxShadow: "0 0 24px rgba(10,29,78,0.7)",
-                transition: "transform 0.2s ease",
-              }}
-              onMouseEnter={(e) => (e.currentTarget.style.transform = "scale(1.06)")}
-              onMouseLeave={(e) => (e.currentTarget.style.transform = "scale(1)")}
-            >
-              Finish
-            </button>
-          </div>
-        )}
+              {/* Answer preview */}
+              {answers[question.id] && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4"
+                >
+                  <p className="text-xs font-medium text-emerald-400 mb-1">Saved Answer</p>
+                  <p className="text-sm text-slate-300">{answers[question.id]}</p>
+                </motion.div>
+              )}
+
+              {/* Navigation buttons */}
+              <div className="flex items-center justify-between pt-2">
+                <motion.button
+                  whileHover={{ scale: 1.03 }}
+                  whileTap={{ scale: 0.97 }}
+                  onClick={goPrev}
+                  disabled={currentQ === 0}
+                  className="rounded-lg border border-slate-600/50 px-5 py-2.5 text-sm font-medium text-slate-300 hover:border-indigo-500/50 hover:text-white transition-all disabled:opacity-30 disabled:cursor-not-allowed"
+                >
+                  ← Previous
+                </motion.button>
+
+                <motion.button
+                  whileHover={{ scale: 1.03 }}
+                  whileTap={{ scale: 0.97 }}
+                  onClick={goNext}
+                  disabled={currentQ === questions.length - 1}
+                  className="rounded-lg bg-indigo-600/20 px-5 py-2.5 text-sm font-medium text-indigo-300 hover:bg-indigo-600/40 transition-all disabled:opacity-30 disabled:cursor-not-allowed"
+                >
+                  Next →
+                </motion.button>
+              </div>
+            </motion.div>
+          </AnimatePresence>
+        </main>
       </div>
-    </>
-  );
-}
 
-// ── IVR Button ────────────────────────────────────────────────────────────────
-interface IvrBtnProps {
-  children: React.ReactNode;
-  onClick?: () => void;
-  active?: boolean;
-  disabled?: boolean;
-}
-
-function IvrBtn({ children, onClick, active = false, disabled = false }: IvrBtnProps) {
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      style={{
-        padding: "1rem 2.4rem",
-        borderRadius: "9999px",
-        fontSize: "1.15rem", fontWeight: 600,
-        color: active ? "#ffffff" : "#0A1D4E",
-        cursor: disabled ? "not-allowed" : "pointer",
-        opacity: disabled ? 0.4 : 1,
-        transition: "transform 0.2s ease, box-shadow 0.2s ease",
-        border: active ? "none" : "1px solid rgba(10,29,78,0.45)",
-        background: active
-          ? "linear-gradient(135deg, #061535 0%, #0A1D4E 50%, #1A3A7A 100%)"
-          : "rgba(255,255,255,0.08)",
-        boxShadow: active ? "0 0 18px rgba(236,72,153,0.5)" : "none",
-      }}
-      onMouseEnter={(e) => { if (!disabled) e.currentTarget.style.transform = "translateY(-2px)"; }}
-      onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; }}
-    >
-      {children}
-    </button>
+      {/* ── Submit confirmation modal ── */}
+      <AnimatePresence>
+        {showSubmitModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+          >
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className="w-full max-w-sm rounded-xl border border-slate-700/50 bg-slate-900 p-8 text-center shadow-2xl"
+            >
+              <p className="text-4xl mb-4">📋</p>
+              <h3 className="text-lg font-semibold text-white">Submit Exam?</h3>
+              <p className="mt-2 text-sm text-slate-400">
+                You have answered {answered} of {questions.length} questions.
+                {answered < questions.length && (
+                  <span className="block mt-1 text-yellow-400">
+                    {questions.length - answered} question(s) are unanswered.
+                  </span>
+                )}
+              </p>
+              <div className="mt-6 flex gap-3">
+                <motion.button
+                  whileTap={{ scale: 0.95 }}
+                  onClick={() => setShowSubmitModal(false)}
+                  className="flex-1 rounded-lg border border-slate-600 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800 transition-colors"
+                >
+                  Cancel
+                </motion.button>
+                <motion.button
+                  whileTap={{ scale: 0.95 }}
+                  onClick={() => navigate("/dashboard")}
+                  className="flex-1 rounded-lg bg-gradient-to-r from-indigo-600 to-pink-600 py-2.5 text-sm font-semibold text-white shadow-lg"
+                >
+                  Confirm Submit
+                </motion.button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   );
 }
