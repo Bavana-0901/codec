@@ -1,7 +1,3 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
-import SplashScreen from "./pages/SplashScreen";
-import LoginFaceID from "./pages/LoginFaceID";
-import Dashboard from "./pages/Dashboard";
 import ExamInterface from "./pages/ExamInterface";
 import AdminPortal from "./pages/AdminPortal";
 
