@@ -11,7 +11,8 @@ Frontend client for the MindKraft voice-based exam experience.
 │   │   ├── SplashScreen.tsx
 │   │   ├── LoginFaceID.tsx
 │   │   ├── Dashboard.tsx
-│   │   └── ExamInterface.tsx
+│   │   ├── ExamInterface.tsx
+│   │   └── AdminPortal.tsx
 │   ├── components/
 │   │   ├── MicWaveform.tsx
 │   │   ├── QuestionCard.tsx
@@ -22,9 +23,12 @@ Frontend client for the MindKraft voice-based exam experience.
 │   │   ├── useSpeech.ts
 │   │   └── useKiosk.ts
 │   ├── App.tsx
+│   ├── main.tsx
 │   └── index.css
+├── index.html
 ├── package.json
 ├── tailwind.config.js
+├── postcss.config.js
 ├── tsconfig.json
 └── README.md
 ```
@@ -39,7 +43,32 @@ Frontend client for the MindKraft voice-based exam experience.
 
 ## Main Screen Flow
 
-1. `SplashScreen`
-2. `LoginFaceID`
-3. `Dashboard`
-4. `ExamInterface`
+1. `SplashScreen` → App intro with animated logo
+2. `LoginFaceID` → Dual-mode authentication (credentials + Face ID)
+3. `Dashboard` → User overview with exam list and statistics
+4. `ExamInterface` → Voice-based exam with timer and question navigation
+5. `AdminPortal` → Admin dashboard for exam management
+
+## Tech Stack
+
+- **React 18** + **TypeScript**
+- **Vite** - Fast build tool
+- **Tailwind CSS** - Utility-first styling
+- **Framer Motion** - Smooth animations
+- **React Router** - Client-side routing
+
+## Getting Started
+
+```bash
+# Install dependencies
+npm install
+
+# Run development server
+npm run dev
+
+# Build for production
+npm run build
+
+# Preview production build
+npm run preview
+```
