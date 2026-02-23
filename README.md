@@ -1,78 +1,99 @@
-# MindKraft Frontend
+# MindKraft Expo — Frontend
 
-Frontend client for the MindKraft voice-based exam experience.
+## 📌 Overview
 
-## Getting Started
+The frontend of the Speech-to-Text Examination Assistant — a hands-free exam interface built with React, Vite, and Tailwind CSS. Designed for students with temporary physical injuries who cannot write exams manually.
 
-### 1) Install dependencies
+---
+
+## 🔧 Tech Stack
+
+| Category | Technology |
+|---|---|
+| UI Framework | React 18 + Vite |
+| Styling | Tailwind CSS |
+| State Management | Zustand |
+| Desktop Platform | Electron |
+| Face Recognition | face-api.js |
+| Voice Commands | react-speechrecognition |
+| Offline Storage | Dexie.js (IndexedDB) |
+
+---
+
+## 📁 Folder Structure
+
+```
+apps/desktop/
+├── vite.config.ts
+├── tailwind.config.js
+├── postcss.config.js
+├── package.json
+├── electron/
+│   ├── main/          # Electron main process
+│   └── preload/       # Preload scripts
+└── renderer/
+    └── src/
+        ├── app.tsx
+        ├── main.tsx
+        ├── features/
+        │   ├── exam/          # ExamApp.tsx — main exam screen
+        │   ├── auth/          # Face recognition login
+        │   ├── dictation/     # Dictation mode
+        │   ├── review/        # Answer review
+        │   ├── submission/    # Exam submission
+        │   └── admin/         # Admin panel
+        ├── services/          # STT, TTS, AI, audio, face, IPC
+        ├── state/             # Zustand store
+        ├── routes/            # App routing
+        ├── hooks/             # Custom React hooks
+        ├── types/             # TypeScript types
+        ├── utils/             # Utility functions
+        ├── workers/           # STT and TTS web workers
+        └── styles/            # Global CSS + Tailwind
+```
+
+---
+
+## 🚀 Getting Started
 
 ```bash
+# Navigate to desktop app
+cd apps/desktop
+
+# Install dependencies
 npm install
-```
 
-### 2) Run development server
-
-```bash
+# Start development server
 npm run dev
-```
 
-### 3) Build for production
-
-```bash
+# Build for production
 npm run build
 ```
 
-## Repository Structure
+---
 
-```text
-.
-├── src/
-│   ├── pages/
-│   │   ├── SplashScreen.tsx
-│   │   ├── LoginFaceID.tsx
-│   │   ├── Dashboard.tsx
-│   │   └── ExamInterface.tsx
-│   ├── components/
-│   │   ├── MicWaveform.tsx
-│   │   ├── QuestionCard.tsx
-│   │   └── StatusBadge.tsx
-│   ├── api/
-│   │   └── bridge.ts
-│   ├── hooks/
-│   │   ├── useSpeech.ts
-│   │   └── useKiosk.ts
-│   ├── App.tsx
-│   └── index.css
-├── .gitignore
-├── package-lock.json
-├── package.json
-├── tailwind.config.js
-├── tsconfig.json
-└── README.md
-```
+## 🎤 IVR Button Menu
 
-## Directory Guide
+| Button | Action |
+|---|---|
+| 1. Answer | Start dictation mode |
+| 2. Read Again | Re-reads question aloud |
+| 3. Next | Go to next question |
+| 4. Previous | Go to previous question |
+| 5. Stop Answering | Stop current dictation |
 
-- `src/pages` → Screen-level route views.
-- `src/components` → Reusable UI elements.
-- `src/api/bridge.ts` → Wrapper methods for `window.api` backend communication.
-- `src/hooks` → Shared React logic for speech and kiosk behavior.
-- `src/App.tsx` → Router setup and screen navigation.
+---
 
-## Scripts
+## 🖥️ Screens
 
-- `npm run dev` → Start Vite dev server.
-- `npm run build` → Type-check and create production build.
-- `npm run preview` → Preview the production build locally.
+- **Exam Screen** — Question display, answer textarea, IVR buttons, countdown timer
+- **Loading Screen** — Spinner shown on exam submission
+- **Finish Screen** — Confirmation after successful submission
 
-## Main Screen Flow
+---
 
-1. `SplashScreen`
-2. `LoginFaceID`
-3. `Dashboard`
-4. `ExamInterface`
+## 🎨 Theme
 
-## Notes
-
-- `node_modules` is intentionally excluded from Git using `.gitignore`.
-- Commit `package-lock.json` to keep installs consistent across machines.
+- **Background:** Lightest cream `#FFFAF4`
+- **Primary:** Navy blue shades `#0A1D4E`, `#061535`, `#1A3A7A`
+- **Text:** White on dark elements, navy on light backgrounds
