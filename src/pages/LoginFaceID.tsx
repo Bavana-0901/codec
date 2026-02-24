@@ -1,295 +1,268 @@
+﻿import { motion, AnimatePresence } from "framer-motion";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useState, useCallback, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { api } from "../api/bridge";
+import { useSession } from "../context/SessionContext";
 
-/* ── Mountain SVG component ── */
-const MountainSilhouette = () => (
-  <svg
-    className="fixed bottom-0 left-0 w-full pointer-events-none z-[1]"
-    viewBox="0 0 1440 320"
-    preserveAspectRatio="none"
-    xmlns="http://www.w3.org/2000/svg"
-  >
-    <path
-      d="M0,320 L0,215 L60,195 L130,170 L200,185 L270,155 L340,130 L410,150 L480,125 L540,100 L600,120 L660,145 L720,118 L780,95 L840,115 L900,140 L960,110 L1020,130 L1080,155 L1140,135 L1200,160 L1260,185 L1320,200 L1380,215 L1440,205 L1440,320 Z"
-      fill="#1a1428"
-      opacity="0.65"
-    />
-    <path
-      d="M0,320 L0,265 L80,240 L160,255 L210,220 L280,200 L330,215 L390,190 L450,170 L510,185 L560,160 L620,175 L680,155 L740,170 L800,185 L860,165 L920,180 L980,200 L1030,185 L1090,210 L1150,225 L1210,240 L1280,255 L1360,265 L1440,260 L1440,320 Z"
-      fill="#110e1c"
-      opacity="0.85"
-    />
-    <path d="M0,320 L0,290 L1440,290 L1440,320 Z" fill="#0d0b17" />
-  </svg>
-);
+type Tab = "admin" | "student";
 
-/* ── Login mode tabs ── */
-type LoginMode = "credentials" | "faceid";
+function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <input
+      {...props}
+      className={
+        "w-full rounded-lg bg-slate-800 border border-slate-600 text-white placeholder-slate-400 " +
+        "px-4 py-3 text-sm focus:outline-none focus:border-indigo-500 transition " +
+        (props.className ?? "")
+      }
+    />
+  );
+}
 
 export default function LoginFaceID() {
   const navigate = useNavigate();
+  const { loginAdmin, loginStudent } = useSession();
+  const [tab, setTab] = useState<Tab>("student");
 
-  const [mode, setMode] = useState<LoginMode>("credentials");
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
-  const [success, setSuccess] = useState(false);
+  //  Admin Login State 
+  const [adminUser, setAdminUser] = useState("");
+  const [adminPass, setAdminPass] = useState("");
+  const [adminBusy, setAdminBusy] = useState(false);
+  const [adminErr, setAdminErr] = useState("");
 
-  // Face-ID states
-  const [faceScanning, setFaceScanning] = useState(false);
-  const [faceAuth, setFaceAuth] = useState(false);
-
-  /* ── Credential login handler ── */
-  const handleCredentialLogin = useCallback(() => {
-    setError("");
-    if (!username.trim() || !password.trim()) {
-      setError("Please fill in all fields");
+  const handleAdminLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminUser.trim() || !adminPass.trim()) {
+      setAdminErr("Enter username and password.");
       return;
     }
-    setIsLoading(true);
-    setTimeout(() => {
-      setIsLoading(false);
-      setSuccess(true);
-      setTimeout(() => navigate("/dashboard"), 1200);
-    }, 1400);
-  }, [username, password, navigate]);
+    setAdminBusy(true);
+    setAdminErr("");
+    try {
+      const res = await api.admin.login(adminUser.trim(), adminPass);
+      loginAdmin(res.adminId);
+      navigate("/admin");
+    } catch (err: unknown) {
+      setAdminErr(err instanceof Error ? err.message : "Login failed");
+    } finally {
+      setAdminBusy(false);
+    }
+  };
 
-  /* ── Face-ID login handler ── */
-  const handleFaceLogin = useCallback(() => {
-    setFaceScanning(true);
-    setFaceAuth(false);
-    setTimeout(() => {
-      setFaceAuth(true);
-      setFaceScanning(false);
-      setTimeout(() => navigate("/dashboard"), 1200);
-    }, 2500);
-  }, [navigate]);
+  //  Student Face-ID State 
+  const [examCode, setExamCode] = useState("");
+  const [faceStage, setFaceStage] = useState<"idle" | "stream" | "capturing" | "verifying">("idle");
+  const [faceErr, setFaceErr] = useState("");
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  /* ── Enter-key shortcut ── */
+  const startCamera = useCallback(async () => {
+    if (!examCode.trim()) { setFaceErr("Enter your exam code first."); return; }
+    setFaceErr("");
+    setFaceStage("stream");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        videoRef.current.play();
+      }
+    } catch {
+      setFaceErr("Camera access denied. Please allow camera permission.");
+      setFaceStage("idle");
+    }
+  }, [examCode]);
+
+  const captureAndVerify = useCallback(async () => {
+    if (!videoRef.current || !canvasRef.current) return;
+    setFaceStage("capturing");
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext("2d")!.drawImage(video, 0, 0);
+    (video.srcObject as MediaStream)?.getTracks().forEach((t) => t.stop());
+    setFaceStage("verifying");
+    canvas.toBlob(async (blob) => {
+      if (!blob) { setFaceErr("Failed to capture image."); setFaceStage("idle"); return; }
+      const fd = new FormData();
+      fd.append("image", blob, "face.jpg");
+      fd.append("examCode", examCode.trim());
+      fd.append("liveDescriptor", "");
+      try {
+        const res = await api.student.verifyFace(fd);
+        loginStudent(res.studentId, res.studentName, examCode.trim());
+        navigate("/dashboard");
+      } catch (err: unknown) {
+        setFaceErr(err instanceof Error ? err.message : "Face verification failed.");
+        setFaceStage("idle");
+      }
+    }, "image/jpeg", 0.9);
+  }, [examCode, loginStudent, navigate]);
+
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Enter" && mode === "credentials") handleCredentialLogin();
+    return () => {
+      if (videoRef.current?.srcObject) {
+        (videoRef.current.srcObject as MediaStream).getTracks().forEach((t) => t.stop());
+      }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [handleCredentialLogin, mode]);
+  }, []);
+
+  useEffect(() => {
+    if (tab === "admin") {
+      if (videoRef.current?.srcObject) {
+        (videoRef.current.srcObject as MediaStream).getTracks().forEach((t) => t.stop());
+      }
+      setFaceStage("idle");
+      setFaceErr("");
+    }
+  }, [tab]);
 
   return (
-    <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden">
-      {/* Sky gradient background */}
-      <div
-        className="fixed inset-0 z-0"
-        style={{
-          background:
-            "linear-gradient(180deg, #1a1a2e 0%, #16213e 18%, #2d1b3d 36%, #3d2145 50%, #5a3060 62%, #7a4070 72%, #9a556e 80%, #b8756a 88%, #c98060 94%, #8a6050 100%)",
-        }}
-      />
+    <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 flex items-center justify-center p-4">
+      <div className="absolute inset-0 pointer-events-none overflow-hidden">
+        <div className="absolute top-1/4 left-1/3 w-96 h-96 bg-indigo-600/10 rounded-full blur-3xl" />
+        <div className="absolute bottom-1/4 right-1/3 w-80 h-80 bg-pink-600/10 rounded-full blur-3xl" />
+      </div>
 
-      {/* Mountains */}
-      <MountainSilhouette />
-
-      {/* Back link */}
-      <motion.button
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.6 }}
-        onClick={() => navigate("/")}
-        className="fixed left-5 top-5 z-10 flex items-center gap-1.5 text-sm text-white/55 hover:text-white/90 transition-colors"
-      >
-        <span>←</span> Back
-      </motion.button>
-
-      {/* ---------- Card ---------- */}
       <motion.div
-        initial={{ opacity: 0, y: 28 }}
+        initial={{ opacity: 0, y: 30 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-        className="relative z-10 flex w-full max-w-[360px] flex-col items-center px-4"
+        transition={{ duration: 0.5 }}
+        className="relative w-full max-w-md"
       >
-        {/* Logo */}
-        <motion.div
-          whileHover={{ scale: 1.06 }}
-          className="mb-8 flex h-[70px] w-[70px] items-center justify-center rounded-full border-2 border-white/75 transition-colors hover:border-white"
-        >
-          <span className="select-none text-3xl font-light text-white tracking-tight">M</span>
-        </motion.div>
-
-        {/* Mode Tabs */}
-        <div className="mb-6 flex w-full rounded-full bg-white/10 backdrop-blur-sm p-1">
-          {(["credentials", "faceid"] as const).map((m) => (
-            <button
-              key={m}
-              onClick={() => {
-                setMode(m);
-                setError("");
-                setSuccess(false);
-                setFaceAuth(false);
-                setFaceScanning(false);
-              }}
-              className={`flex-1 rounded-full py-2 text-sm font-medium transition-all ${
-                mode === m
-                  ? "bg-white/20 text-white shadow-sm"
-                  : "text-white/50 hover:text-white/80"
-              }`}
-            >
-              {m === "credentials" ? "🔑  Login" : "👤  Face ID"}
-            </button>
-          ))}
+        <div className="text-center mb-8">
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-600 mb-4 shadow-lg shadow-indigo-500/30">
+            <span className="text-2xl"></span>
+          </div>
+          <h1 className="text-3xl font-bold text-white">MindKraft</h1>
+          <p className="text-slate-400 mt-1 text-sm">Intelligent Examination System</p>
         </div>
 
-        <AnimatePresence mode="wait">
-          {/* ── Credentials Form ── */}
-          {mode === "credentials" && (
-            <motion.div
-              key="cred"
-              initial={{ opacity: 0, x: -20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: 20 }}
-              transition={{ duration: 0.25 }}
-              className="w-full space-y-3"
-            >
-              {/* Username */}
-              <div className="relative">
-                <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-white/45 text-sm">
-                  👤
-                </span>
-                <input
-                  type="text"
-                  placeholder="Username"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  autoComplete="username"
-                  className="w-full rounded-full border-none bg-white/12 py-3.5 pl-10 pr-4 text-sm text-white/90 placeholder-white/45 backdrop-blur-md outline-none transition-all focus:bg-white/18 focus:ring-2 focus:ring-pink-400/50"
-                  style={{ caretColor: "#ff6b8a" }}
-                />
-              </div>
+        <div className="bg-slate-900/80 backdrop-blur-xl border border-slate-700/50 rounded-2xl p-8 shadow-2xl">
+          <div className="flex bg-slate-800/60 rounded-xl p-1 mb-8">
+            {(["student", "admin"] as Tab[]).map((t) => (
+              <button
+                key={t}
+                onClick={() => setTab(t)}
+                className={
+                  "flex-1 py-2.5 rounded-lg text-sm font-medium transition-all " +
+                  (tab === t
+                    ? "bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-md"
+                    : "text-slate-400 hover:text-white")
+                }
+              >
+                {t === "student" ? " Student" : " Admin"}
+              </button>
+            ))}
+          </div>
 
-              {/* Password */}
-              <div className="relative">
-                <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-white/45 text-sm">
-                  🔒
-                </span>
-                <input
-                  type="password"
-                  placeholder="Password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="current-password"
-                  className="w-full rounded-full border-none bg-white/12 py-3.5 pl-10 pr-4 text-sm text-white/90 placeholder-white/45 backdrop-blur-md outline-none transition-all focus:bg-white/18 focus:ring-2 focus:ring-pink-400/50"
-                  style={{ caretColor: "#ff6b8a" }}
-                />
-              </div>
-
-              {/* Error message */}
-              <AnimatePresence>
-                {error && (
-                  <motion.p
-                    initial={{ opacity: 0, y: -4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0 }}
-                    className="text-center text-xs text-red-400"
-                  >
-                    {error}
-                  </motion.p>
+          <AnimatePresence mode="wait">
+            {tab === "admin" ? (
+              <motion.form
+                key="admin"
+                initial={{ opacity: 0, x: 20 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -20 }}
+                transition={{ duration: 0.25 }}
+                onSubmit={handleAdminLogin}
+                className="space-y-4"
+              >
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1.5">Username</label>
+                  <Input type="text" placeholder="admin" value={adminUser} onChange={(e) => setAdminUser(e.target.value)} autoComplete="username" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1.5">Password</label>
+                  <Input type="password" placeholder="" value={adminPass} onChange={(e) => setAdminPass(e.target.value)} autoComplete="current-password" />
+                </div>
+                {adminErr && (
+                  <p className="text-red-400 text-xs bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">{adminErr}</p>
                 )}
-              </AnimatePresence>
-
-              {/* Login button */}
-              <motion.button
-                whileHover={{ y: -1 }}
-                whileTap={{ y: 0 }}
-                disabled={isLoading}
-                onClick={handleCredentialLogin}
-                className="mt-2 w-full rounded-full py-3.5 text-sm font-semibold uppercase tracking-wider text-white shadow-lg transition-all disabled:opacity-70"
-                style={{
-                  background: success
-                    ? "linear-gradient(90deg, #27ae60, #2ecc71)"
-                    : "linear-gradient(90deg, #e8436e 0%, #f0637a 50%, #e8436e 100%)",
-                  backgroundSize: "200% auto",
-                  boxShadow: success
-                    ? "0 4px 20px rgba(39,174,96,0.45)"
-                    : "0 4px 20px rgba(232,67,110,0.45)",
-                }}
-              >
-                {isLoading ? "Logging in…" : success ? "✓ Welcome!" : "Log In"}
-              </motion.button>
-
-              {/* Forgot password */}
-              <p className="pt-2 text-center text-xs text-white/40 hover:text-white/75 cursor-pointer transition-colors">
-                Lost your password?
-              </p>
-            </motion.div>
-          )}
-
-          {/* ── Face ID Form ── */}
-          {mode === "faceid" && (
-            <motion.div
-              key="face"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.25 }}
-              className="flex w-full flex-col items-center"
-            >
+                <button
+                  type="submit"
+                  disabled={adminBusy}
+                  className="w-full py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-semibold text-sm transition-all disabled:opacity-60 shadow-lg shadow-indigo-500/20 mt-2"
+                >
+                  {adminBusy ? "Signing in" : "Sign In as Admin"}
+                </button>
+              </motion.form>
+            ) : (
               <motion.div
-                animate={{
-                  scale: faceAuth ? 1.15 : 1,
-                  borderColor: faceAuth
-                    ? "rgba(46,204,113,0.8)"
-                    : faceScanning
-                    ? "rgba(124,110,247,0.8)"
-                    : "rgba(255,255,255,0.3)",
-                }}
-                className="mb-6 flex h-28 w-28 items-center justify-center rounded-full border-2 transition-colors"
+                key="student"
+                initial={{ opacity: 0, x: -20 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: 20 }}
+                transition={{ duration: 0.25 }}
+                className="space-y-5"
               >
-                <span className="text-5xl">{faceAuth ? "✅" : "🧑"}</span>
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1.5">Exam Code</label>
+                  <Input
+                    type="text"
+                    placeholder="e.g. CS101-2024"
+                    value={examCode}
+                    onChange={(e) => setExamCode(e.target.value.toUpperCase())}
+                    disabled={faceStage !== "idle"}
+                  />
+                </div>
+
+                <div className="relative rounded-xl overflow-hidden bg-slate-800 border border-slate-700" style={{ aspectRatio: "4/3" }}>
+                  <video
+                    ref={videoRef}
+                    className={"absolute inset-0 w-full h-full object-cover transition-opacity " + (faceStage === "stream" ? "opacity-100" : "opacity-0")}
+                    playsInline
+                    muted
+                  />
+                  <canvas ref={canvasRef} className="hidden" />
+
+                  {faceStage !== "stream" && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
+                      {faceStage === "idle" && (
+                        <>
+                          <div className="w-20 h-20 rounded-full bg-slate-700 flex items-center justify-center text-4xl"></div>
+                          <p className="text-slate-400 text-sm">Position face in frame</p>
+                        </>
+                      )}
+                      {faceStage === "capturing" && <p className="text-indigo-400 text-sm animate-pulse">Capturing</p>}
+                      {faceStage === "verifying" && (
+                        <>
+                          <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+                          <p className="text-indigo-400 text-sm">Verifying identity</p>
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {faceStage === "stream" && (
+                    <div className="absolute inset-0 pointer-events-none">
+                      <div className="absolute inset-8 border-2 border-indigo-400/60 rounded-xl" />
+                      <div className="absolute top-8 left-8 w-6 h-6 border-t-2 border-l-2 border-indigo-400 rounded-tl-lg" />
+                      <div className="absolute top-8 right-8 w-6 h-6 border-t-2 border-r-2 border-indigo-400 rounded-tr-lg" />
+                      <div className="absolute bottom-8 left-8 w-6 h-6 border-b-2 border-l-2 border-indigo-400 rounded-bl-lg" />
+                      <div className="absolute bottom-8 right-8 w-6 h-6 border-b-2 border-r-2 border-indigo-400 rounded-br-lg" />
+                    </div>
+                  )}
+                </div>
+
+                {faceErr && (
+                  <p className="text-red-400 text-xs bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">{faceErr}</p>
+                )}
+                {faceStage === "idle" && (
+                  <button onClick={startCamera} className="w-full py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-semibold text-sm transition-all shadow-lg shadow-indigo-500/20">
+                    Start Camera
+                  </button>
+                )}
+                {faceStage === "stream" && (
+                  <button onClick={captureAndVerify} className="w-full py-3 rounded-xl bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-500 hover:to-emerald-500 text-white font-semibold text-sm transition-all shadow-lg shadow-green-500/20">
+                     Capture &amp; Verify
+                  </button>
+                )}
               </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
 
-              <p className="mb-6 text-center text-sm text-white/70">
-                {faceAuth
-                  ? "Authentication successful!"
-                  : faceScanning
-                  ? "Scanning your face…"
-                  : "Position your face in front of the camera to authenticate."}
-              </p>
-
-              {/* Scanning dots */}
-              {faceScanning && (
-                <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  className="mb-6 flex gap-1.5"
-                >
-                  {[0, 1, 2].map((i) => (
-                    <motion.div
-                      key={i}
-                      className="h-2 w-2 rounded-full bg-indigo-400"
-                      animate={{ scale: [1, 1.4, 1] }}
-                      transition={{ duration: 0.8, delay: i * 0.2, repeat: Infinity }}
-                    />
-                  ))}
-                </motion.div>
-              )}
-
-              {!faceScanning && !faceAuth && (
-                <motion.button
-                  whileHover={{ y: -1 }}
-                  whileTap={{ y: 0 }}
-                  onClick={handleFaceLogin}
-                  className="w-full rounded-full py-3.5 text-sm font-semibold uppercase tracking-wider text-white shadow-lg"
-                  style={{
-                    background: "linear-gradient(90deg, #7c6ef7 0%, #a78bfa 100%)",
-                    boxShadow: "0 4px 20px rgba(124,110,247,0.45)",
-                  }}
-                >
-                  Start Face Scan
-                </motion.button>
-              )}
-            </motion.div>
-          )}
-        </AnimatePresence>
+        <p className="text-center text-slate-600 text-xs mt-6">MindKraft IVR Examination Platform  v1.0</p>
       </motion.div>
     </div>
   );
